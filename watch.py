@@ -126,18 +126,37 @@ def build_mail(new_keys: list, now_open: dict, names: dict):
 
 
 def send_mail(subject: str, body: str, to_addrs: list):
-    user = os.environ.get("GMAIL_USER", "").strip()
-    password = os.environ.get("GMAIL_APP_PASSWORD", "").replace(" ", "")
+    user = "".join(os.environ.get("GMAIL_USER", "").split())
+    # アプリパスワードは表示上の区切り空白（全角・ノーブレークスペース含む）を全部除く
+    password = "".join(os.environ.get("GMAIL_APP_PASSWORD", "").split())
     if not user or not password or not to_addrs:
         raise RuntimeError("GMAIL_USER / GMAIL_APP_PASSWORD / NOTIFY_TO が設定されていません")
+    # 値そのものは出さずに、設定ミスを切り分けられる情報だけ出す
+    print(
+        f"mail: user_has_at={'@' in user} user_ascii={user.isascii()} "
+        f"password_len={len(password)} password_ascii_alnum={password.isascii() and password.isalnum()} "
+        f"recipients={len(to_addrs)}"
+    )
     msg = MIMEText(body, "plain", "utf-8")
     msg["Subject"] = Header(subject, "utf-8")
     msg["From"] = user
     msg["To"] = ", ".join(to_addrs)
-    with smtplib.SMTP("smtp.gmail.com", 587, timeout=30) as smtp:
-        smtp.starttls(context=ssl.create_default_context())
-        smtp.login(user, password)
-        smtp.sendmail(user, to_addrs, msg.as_string())
+    last_error = None
+    for attempt in range(3):
+        try:
+            with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30, context=ssl.create_default_context()) as smtp:
+                smtp.login(user, password)
+                smtp.sendmail(user, to_addrs, msg.as_string())
+            return
+        except smtplib.SMTPAuthenticationError as e:
+            raise RuntimeError(
+                f"Gmail がログインを拒否しました（{e.smtp_code}）。GMAIL_USER と GMAIL_APP_PASSWORD を確認してください"
+            ) from None
+        except (smtplib.SMTPServerDisconnected, OSError) as e:
+            last_error = e
+            print(f"mail: 接続エラー（{attempt + 1}/3）: {type(e).__name__}: {e}")
+            time.sleep(5)
+    raise RuntimeError(f"Gmail に接続できませんでした: {last_error}")
 
 
 def notify_to() -> list:
