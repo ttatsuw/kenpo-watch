@@ -40,17 +40,10 @@ def site_param(query: str) -> str:
     return base64.b64encode(reversed_b64.encode()).decode()
 
 
-def calendar_url(sid: int) -> str:
+def calendar_url(sid: int, date: str = "") -> str:
+    """空き状況カレンダーのURL。date（YYYY-MM-DD）を渡すとその日を含む週が開く。"""
     s = site_param(f"empty=true&google_capture=true&id={sid}")
-    return f"{BASE}/apply/calendar?s={urllib.parse.quote(s)}&join_date"
-
-
-def booking_url(sid: int, date: str, use_time: str) -> str:
-    s = site_param(f"empty=true&id={sid}")
-    return (
-        f"{BASE}/apply/restaurant_empty_new?s={urllib.parse.quote(s)}"
-        f"&join_time={date}&use_time={use_time}"
-    )
+    return f"{BASE}/apply/calendar?s={urllib.parse.quote(s)}&join_date" + (f"={date}" if date else "")
 
 
 def ssl_context() -> ssl.SSLContext:
@@ -133,18 +126,13 @@ def build_mail(new_keys: list, now_open: dict, services: dict):
                 parts.append(f'<div style="font-size:12px;color:#666;text-align:center;margin:0 0 12px">{html.escape(note)}</div>')
         for d, t, mark in slots:
             label = f"{fmt_date(d)} {t} {mark}"
-            text.append(f"  {label}  {booking_url(sid, d, t)}")
+            text.append(f"  {label}  {calendar_url(sid, d)}")
             parts.append(
-                f'<a href="{html.escape(booking_url(sid, d, t))}" style="display:block;border:1px solid #ccc;'
+                f'<a href="{html.escape(calendar_url(sid, d))}" style="display:block;border:1px solid #ccc;'
                 f'border-radius:10px;padding:13px 16px;margin:0 0 8px;font-size:17px;color:#0969da;'
-                f'text-decoration:none">{html.escape(label)}<span style="float:right">予約 &rsaquo;</span></a>'
+                f'text-decoration:none">{html.escape(label)}<span style="float:right">カレンダー &rsaquo;</span></a>'
             )
-        text.append(f"  カレンダー: {calendar_url(sid)}")
         text.append("")
-        parts.append(
-            f'<a href="{html.escape(calendar_url(sid))}" style="display:block;font-size:14px;color:#0969da;'
-            f'text-align:center;margin:4px 0 0">カレンダーを開く</a>'
-        )
 
     sid0, d0, t0 = new_keys[0].split("|")
     subject = f"【空きあり】{services[int(sid0)]['name']} {fmt_date(d0)} {t0} {now_open[new_keys[0]]}"
