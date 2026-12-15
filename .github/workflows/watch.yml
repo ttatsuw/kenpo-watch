@@ -1,0 +1,44 @@
+name: watch
+
+on:
+  schedule:
+    - cron: "3-59/10 * * * *"
+  workflow_dispatch:
+    inputs:
+      test_mail:
+        description: "テストメールを送る"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GMAIL_USER: ${{ secrets.GMAIL_USER }}
+      GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+      NOTIFY_TO: ${{ secrets.NOTIFY_TO }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test mail
+        if: ${{ inputs.test_mail }}
+        run: python3 watch.py --test-mail
+      - name: Watch
+        if: ${{ !inputs.test_mail }}
+        run: python3 watch.py
+      - name: Save state
+        if: ${{ always() && !inputs.test_mail }}
+        run: |
+          git add state.json 2>/dev/null || exit 0
+          git diff --cached --quiet && exit 0
+          git config user.name "kenpo-watch"
+          git config user.email "actions@users.noreply.github.com"
+          git commit -qm "state"
+          git push -q

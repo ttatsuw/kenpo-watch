@@ -1,0 +1,12 @@
+{
+  "weeks_ahead": 16,
+  "request_interval_sec": 0.7,
+  "services": [
+    {"id": 2037, "name": "鮨一新（ディナー 17時・テーブル席）", "enabled": true},
+    {"id": 2038, "name": "鮨一新（ディナー 19時・テーブル席）", "enabled": true},
+    {"id": 2039, "name": "鮨一新（ディナー 17時・カウンター席）", "enabled": true},
+    {"id": 2040, "name": "鮨一新（ディナー 19時・カウンター席）", "enabled": true},
+    {"id": 2041, "name": "鮨一新（ランチ・カウンター席）", "enabled": false},
+    {"id": 2042, "name": "鮨一新（ランチ・テーブル席）", "enabled": false}
+  ]
+}
