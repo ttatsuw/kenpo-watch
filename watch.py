@@ -7,6 +7,7 @@
 import argparse
 import base64
 import datetime as dt
+import html
 import json
 import os
 import re
@@ -17,6 +18,7 @@ import time
 import urllib.parse
 import urllib.request
 from email.header import Header
+from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from pathlib import Path
 
@@ -107,28 +109,56 @@ def fmt_date(d: str) -> str:
     return f"{date.month}/{date.day}({WEEKDAYS[date.weekday()]})"
 
 
-def build_mail(new_keys: list, now_open: dict, names: dict, tels: dict = None):
-    tels = tels or {}
-    lines, by_sid = [], {}
+def build_mail(new_keys: list, now_open: dict, services: dict):
+    """戻り値: (件名, テキスト本文, HTML本文)。services は {id: 設定dict}。"""
+    by_sid = {}
     for k in new_keys:
         sid, d, t = k.split("|")
         by_sid.setdefault(int(sid), []).append((d, t, now_open[k]))
+
+    text, parts = [], []
     for sid, slots in by_sid.items():
-        lines.append(f"■ {names[sid]}")
-        if tels.get(sid):
-            lines.append(f"  電話: {tels[sid]}")
+        svc = services[sid]
+        name, tel, note = svc["name"], svc.get("tel"), svc.get("tel_note", "")
+        text.append(f"■ {name}")
+        parts.append(f'<h2 style="font-size:18px;margin:24px 0 10px">{html.escape(name)}</h2>')
+        if tel:
+            text.append(f"  電話: {tel}" + (f"（{note}）" if note else ""))
+            parts.append(
+                f'<a href="tel:{re.sub(r"[^0-9+]", "", tel)}" style="display:block;background:#1a7f37;color:#fff;'
+                f'font-size:22px;font-weight:bold;text-align:center;text-decoration:none;padding:14px;'
+                f'border-radius:10px;margin:0 0 4px">&#128222; {html.escape(tel)}</a>'
+            )
+            if note:
+                parts.append(f'<div style="font-size:12px;color:#666;text-align:center;margin:0 0 12px">{html.escape(note)}</div>')
         for d, t, mark in slots:
-            lines.append(f"  {fmt_date(d)} {t} {mark}  {booking_url(sid, d, t)}")
-        lines.append(f"  カレンダー: {calendar_url(sid)}")
-        lines.append("")
+            label = f"{fmt_date(d)} {t} {mark}"
+            text.append(f"  {label}  {booking_url(sid, d, t)}")
+            parts.append(
+                f'<a href="{html.escape(booking_url(sid, d, t))}" style="display:block;border:1px solid #ccc;'
+                f'border-radius:10px;padding:13px 16px;margin:0 0 8px;font-size:17px;color:#0969da;'
+                f'text-decoration:none">{html.escape(label)}<span style="float:right">予約 &rsaquo;</span></a>'
+            )
+        text.append(f"  カレンダー: {calendar_url(sid)}")
+        text.append("")
+        parts.append(
+            f'<a href="{html.escape(calendar_url(sid))}" style="display:block;font-size:14px;color:#0969da;'
+            f'text-align:center;margin:4px 0 0">カレンダーを開く</a>'
+        )
+
     sid0, d0, t0 = new_keys[0].split("|")
-    subject = f"【空きあり】{names[int(sid0)]} {fmt_date(d0)} {t0} {now_open[new_keys[0]]}"
+    subject = f"【空きあり】{services[int(sid0)]['name']} {fmt_date(d0)} {t0} {now_open[new_keys[0]]}"
     if len(new_keys) > 1:
         subject += f" ほか{len(new_keys) - 1}枠"
-    return subject, "\n".join(lines).rstrip() + "\n"
+    body_html = (
+        '<div style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-width:480px;margin:0 auto;color:#222">'
+        + "".join(parts)
+        + "</div>"
+    )
+    return subject, "\n".join(text).rstrip() + "\n", body_html
 
 
-def send_mail(subject: str, body: str, to_addrs: list):
+def send_mail(subject: str, body: str, to_addrs: list, body_html: str = None):
     user = "".join(os.environ.get("GMAIL_USER", "").split())
     # アプリパスワードは表示上の区切り空白（全角・ノーブレークスペース含む）を全部除く
     password = "".join(os.environ.get("GMAIL_APP_PASSWORD", "").split())
@@ -140,7 +170,12 @@ def send_mail(subject: str, body: str, to_addrs: list):
         f"password_len={len(password)} password_ascii_alnum={password.isascii() and password.isalnum()} "
         f"recipients={len(to_addrs)}"
     )
-    msg = MIMEText(body, "plain", "utf-8")
+    if body_html:
+        msg = MIMEMultipart("alternative")
+        msg.attach(MIMEText(body, "plain", "utf-8"))
+        msg.attach(MIMEText(body_html, "html", "utf-8"))
+    else:
+        msg = MIMEText(body, "plain", "utf-8")
     msg["Subject"] = Header(subject, "utf-8")
     msg["From"] = user
     msg["To"] = ", ".join(to_addrs)
@@ -176,12 +211,17 @@ def main() -> int:
     names = {s["id"]: s["name"] for s in config["services"]}
 
     if args.test_mail:
-        sid = next(s["id"] for s in config["services"] if s.get("enabled", True))
+        # 本番と同じ体裁の見本を送る（枠はダミー）
+        svc = next(x for x in config["services"] if x.get("enabled", True))
+        day = (dt.datetime.now(JST).date() + dt.timedelta(days=7)).isoformat()
+        sample = {f"{svc['id']}|{day}|18:00": "△", f"{svc['id']}|{day}|18:30": "△"}
+        subject, body, body_html = build_mail(sorted(sample), sample, {svc["id"]: svc})
+        note = "これは通知テストです。下の枠は見本で、実際の空きではありません。"
         send_mail(
-            "【テスト】kenpo-watch 通知テスト",
-            "kenpo-watch からのテスト通知です。空きが出るとこの宛先に届きます。\n\n"
-            f"カレンダー: {calendar_url(sid)}\n",
+            subject.replace("【空きあり】", "【テスト】"),
+            note + "\n\n" + body,
             notify_to(),
+            f'<p style="font-family:sans-serif;font-size:14px;color:#b35900;text-align:center">{note}</p>' + body_html,
         )
         print("テストメールを送信しました")
         return 0
@@ -206,12 +246,13 @@ def main() -> int:
         print("  ERROR", e, file=sys.stderr)
 
     if new_keys:
-        tels = {x["id"]: x.get("tel") for x in config["services"]}
-        subject, body = build_mail(new_keys, now_open, names, tels)
+        services = {x["id"]: x for x in config["services"]}
+        subject, body, body_html = build_mail(new_keys, now_open, services)
         if args.dry_run:
             print("--- mail (dry-run) ---\n" + subject + "\n" + body)
         else:
-            send_mail(subject, body, notify_to())  # 失敗時は例外で終了し state を更新しない＝次回再送
+            # 失敗時は例外で終了し state を更新しない＝次回再送
+            send_mail(subject, body, notify_to(), body_html)
 
     last_error_date = state.get("last_error_date")
     if errors and last_error_date != today.isoformat():
