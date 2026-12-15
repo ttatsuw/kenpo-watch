@@ -1,6 +1,6 @@
 # kenpo-watch
 
-ITS健保のレストラン予約カレンダーを10分おきに確認し、☓ だった枠が △ / ○ になったらメールで知らせます。予約操作はしません。
+ITS健保のレストラン予約カレンダーを10分おきに確認し（起動は cron-job.org から GitHub の workflow_dispatch を呼ぶ方式）、☓ だった枠が △ / ○ になったらメールで知らせます。予約操作はしません。
 
 ## 監視対象を変える
 
@@ -23,7 +23,7 @@ Actions → watch → Run workflow →「テストメールを送る」にチェ
 
 ## 止める
 
-Actions → watch → 右上の「…」→ Disable workflow
+cron-job.org のジョブを無効にする（または Actions → watch → 右上の「…」→ Disable workflow）
 
 ## Secrets
 

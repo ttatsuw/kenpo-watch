@@ -1,8 +1,6 @@
 name: watch
 
 on:
-  schedule:
-    - cron: "4-59/10 * * * *"
   workflow_dispatch:
     inputs:
       test_mail:
@@ -27,6 +25,8 @@ jobs:
       NOTIFY_TO: ${{ secrets.NOTIFY_TO }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref_name }}
       - name: Test mail
         if: ${{ inputs.test_mail }}
         run: python3 watch.py --test-mail
@@ -41,4 +41,4 @@ jobs:
           git config user.name "kenpo-watch"
           git config user.email "actions@users.noreply.github.com"
           git commit -qm "state"
-          git push -q
+          git push -q || (git pull -q --rebase -X theirs && git push -q)
