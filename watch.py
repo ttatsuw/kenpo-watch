@@ -107,13 +107,16 @@ def fmt_date(d: str) -> str:
     return f"{date.month}/{date.day}({WEEKDAYS[date.weekday()]})"
 
 
-def build_mail(new_keys: list, now_open: dict, names: dict):
+def build_mail(new_keys: list, now_open: dict, names: dict, tels: dict = None):
+    tels = tels or {}
     lines, by_sid = [], {}
     for k in new_keys:
         sid, d, t = k.split("|")
         by_sid.setdefault(int(sid), []).append((d, t, now_open[k]))
     for sid, slots in by_sid.items():
         lines.append(f"■ {names[sid]}")
+        if tels.get(sid):
+            lines.append(f"  電話: {tels[sid]}")
         for d, t, mark in slots:
             lines.append(f"  {fmt_date(d)} {t} {mark}  {booking_url(sid, d, t)}")
         lines.append(f"  カレンダー: {calendar_url(sid)}")
@@ -203,7 +206,8 @@ def main() -> int:
         print("  ERROR", e, file=sys.stderr)
 
     if new_keys:
-        subject, body = build_mail(new_keys, now_open, names)
+        tels = {x["id"]: x.get("tel") for x in config["services"]}
+        subject, body = build_mail(new_keys, now_open, names, tels)
         if args.dry_run:
             print("--- mail (dry-run) ---\n" + subject + "\n" + body)
         else:
