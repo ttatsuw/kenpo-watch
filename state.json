@@ -1,7 +1,5 @@
 {
- "open": {
-  "2038|2026-12-23|19:00": "△"
- },
+ "open": {},
  "last_ok_date": "2026-12-17",
  "last_error_date": null
 }
